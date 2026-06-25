@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'HyperCollider version to smoke-test (e.g. 0.1.0)'
+        required: true
+        default: '0.1.0'
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-14 ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install mise
+        run: |
+          curl https://mise.run | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Register plugin from checkout
+        run: mise plugin install hypercollider "$GITHUB_WORKSPACE"
+
+      - name: Install latest hypercollider
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: mise install hypercollider@latest
+
+      - name: Smoke-run shims
+        run: |
+          mise exec hypercollider@latest -- hclang-wasm  --version
+          mise exec hypercollider@latest -- hcsynth-wasm --version
+          mise exec hypercollider@latest -- hclang-wamr-full  --help >/dev/null || true
+          mise exec hypercollider@latest -- hcsynth-wamr-full --help >/dev/null || true

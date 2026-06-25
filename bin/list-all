@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Print all installable HyperCollider versions, oldest first.
+# asdf/mise contract: newline-separated bare versions (no leading 'v').
+set -euo pipefail
+
+plugin_dir="$(cd "$(dirname "$0")/.." && pwd)"
+. "$plugin_dir/lib/utils.bash"
+
+hypercollider_curl \
+  "https://api.github.com/repos/${HC_REPO_OWNER}/${HC_REPO_NAME}/releases?per_page=100" \
+  | grep -E '"tag_name":' \
+  | sed -E 's/.*"v?([0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.+-]+)?)".*/\1/' \
+  | awk 'NF' \
+  | sort -V

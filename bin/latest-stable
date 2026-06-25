@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Print the newest non-pre-release tag.
+set -euo pipefail
+plugin_dir="$(cd "$(dirname "$0")/.." && pwd)"
+"$plugin_dir/bin/list-all" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | tail -n1

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+cat <<'EOF'
+HyperCollider — a WebAssembly-first SuperCollider fork.
+
+The plugin installs prebuilt release tarballs from GitHub. The canonical
+entry points are the WAMR-native binaries (no Node dependency):
+  hclang  ->  hclang-wamr-full      (native WAMR host, self-contained)
+  hcsynth ->  hcsynth-wamr-full     (native WAMR host, self-contained)
+
+Node-hosted WASM shims are available as explicit aliases if preferred:
+  hclang-wasm / hcsynth-wasm        (require node >= 18 on PATH)
+
+Pin a version with .tool-versions, .mise.toml, or `mise use hypercollider@<v>`.
+EOF

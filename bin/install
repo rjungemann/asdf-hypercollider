@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Install a prebuilt HyperCollider release into $ASDF_INSTALL_PATH.
+# Falls back to a source build only when HYPERCOLLIDER_BUILD_FROM_SOURCE=1.
+set -euo pipefail
+
+: "${ASDF_INSTALL_TYPE:?ASDF_INSTALL_TYPE not set}"
+: "${ASDF_INSTALL_VERSION:?ASDF_INSTALL_VERSION not set}"
+: "${ASDF_INSTALL_PATH:?ASDF_INSTALL_PATH not set}"
+
+plugin_dir="$(cd "$(dirname "$0")/.." && pwd)"
+. "$plugin_dir/lib/utils.bash"
+
+version="$ASDF_INSTALL_VERSION"
+target="$(hypercollider_target)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+url="$(hypercollider_release_url "$version" "$target")"
+tarball="$tmp/hypercollider.tar.gz"
+
+echo "asdf-hypercollider: fetching $url" >&2
+if hypercollider_download "$url" "$tarball"; then
+  # Verify the .sha256 sidecar when present. We don't hard-fail when the
+  # sidecar is missing — older tagged releases pre-date the contract.
+  if hypercollider_download "${url}.sha256" "$tarball.sha256" 2>/dev/null; then
+    expected="$(awk '{print $1}' < "$tarball.sha256")"
+    hypercollider_verify_sha256 "$tarball" "$expected"
+    echo "asdf-hypercollider: checksum verified" >&2
+  else
+    echo "asdf-hypercollider: no .sha256 sidecar published; skipping verification" >&2
+  fi
+
+  mkdir -p "$ASDF_INSTALL_PATH"
+  tar -xzf "$tarball" -C "$ASDF_INSTALL_PATH" --strip-components=1
+
+  # The release bundle ships cli/ JS but no node_modules; restore them now
+  # so hclang-wasm / hcsynth-wasm run without a user-side npm install.
+  if [ -f "$ASDF_INSTALL_PATH/libexec/cli/package.json" ] && \
+     [ ! -d "$ASDF_INSTALL_PATH/libexec/cli/node_modules" ]; then
+    if command -v npm >/dev/null; then
+      (cd "$ASDF_INSTALL_PATH/libexec/cli" && \
+        npm ci --omit=optional --ignore-scripts --silent)
+    else
+      cat >&2 <<EOF
+asdf-hypercollider: warning — 'npm' not on PATH. The hclang-wasm /
+hcsynth-wasm shims need cli/node_modules; install Node (mise install
+node@20 is the easiest path) and re-run \`mise install hypercollider@$version\`.
+EOF
+    fi
+  fi
+else
+  if [ "${HYPERCOLLIDER_BUILD_FROM_SOURCE:-0}" != "1" ]; then
+    cat >&2 <<EOF
+asdf-hypercollider: no prebuilt asset for $target at v$version.
+
+Source builds need Emscripten + CMake + Ninja + Python 3 and take
+~10 minutes. To opt in:
+
+  HYPERCOLLIDER_BUILD_FROM_SOURCE=1 mise install hypercollider@$version
+
+Or use the Homebrew formula on supported hosts:
+
+  brew install rjungemann/hypercollider/hypercollider
+EOF
+    exit 1
+  fi
+
+  echo "asdf-hypercollider: building v$version from source" >&2
+  src_url="https://github.com/${HC_REPO_OWNER}/${HC_REPO_NAME}/archive/refs/tags/v${version}.tar.gz"
+  hypercollider_download "$src_url" "$tarball"
+  mkdir -p "$tmp/src"
+  tar -xzf "$tarball" -C "$tmp/src" --strip-components=1
+  (
+    cd "$tmp/src"
+    cmake --preset wasm_release >/dev/null
+    cmake --build build/wasm --target hclang hcsynth -j >/dev/null
+
+    mkdir -p "$ASDF_INSTALL_PATH/bin" \
+             "$ASDF_INSTALL_PATH/libexec" \
+             "$ASDF_INSTALL_PATH/share/hypercollider/classlib"
+    cp build/wasm/lang/hclang/hclang.{js,wasm}            "$ASDF_INSTALL_PATH/libexec/"
+    cp build/wasm/lang/hclang/hclang.data                 "$ASDF_INSTALL_PATH/libexec/" 2>/dev/null || true
+    cp build/wasm/server/hcsynth/hcsynth.{js,wasm}        "$ASDF_INSTALL_PATH/libexec/"
+    cp build/wasm/server/hcsynth/hcsynth.data             "$ASDF_INSTALL_PATH/libexec/" 2>/dev/null || true
+    cp -R cli                                              "$ASDF_INSTALL_PATH/libexec/cli"
+    cp -R src/class_library/.                              "$ASDF_INSTALL_PATH/share/hypercollider/classlib/"
+    (cd "$ASDF_INSTALL_PATH/libexec/cli" && npm ci --omit=optional --ignore-scripts --silent)
+
+    cat > "$ASDF_INSTALL_PATH/bin/hclang-wasm" <<'SH'
+#!/usr/bin/env bash
+here="$(cd "$(dirname "$0")/.." && pwd)"
+export HC_LIBEXEC_DIR="${HC_LIBEXEC_DIR:-$here/libexec}"
+exec node "$here/libexec/cli/hclang.js" "$@"
+SH
+    cat > "$ASDF_INSTALL_PATH/bin/hcsynth-wasm" <<'SH'
+#!/usr/bin/env bash
+here="$(cd "$(dirname "$0")/.." && pwd)"
+export HC_LIBEXEC_DIR="${HC_LIBEXEC_DIR:-$here/libexec}"
+exec node "$here/libexec/cli/hcsynth.js" "$@"
+SH
+    chmod 0755 "$ASDF_INSTALL_PATH/bin/hclang-wasm" "$ASDF_INSTALL_PATH/bin/hcsynth-wasm"
+  )
+fi
+
+# Final sanity check: prefer the WAMR-native binary (no Node dependency).
+# Fall back to the Node shim only when no native binary is in the tarball.
+if [ -x "$ASDF_INSTALL_PATH/bin/hclang-wamr-full" ]; then
+  "$ASDF_INSTALL_PATH/bin/hclang-wamr-full" --help >/dev/null || true
+elif [ -x "$ASDF_INSTALL_PATH/bin/hclang-wasm" ] && command -v node >/dev/null; then
+  "$ASDF_INSTALL_PATH/bin/hclang-wasm" --version >/dev/null
+fi
+echo "asdf-hypercollider: installed v$version into $ASDF_INSTALL_PATH" >&2

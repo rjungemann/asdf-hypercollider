@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Sourced by mise on every shim invocation. Keep this fast — no network,
+# no heavyweight checks.
+
+export HC_LIBEXEC_DIR="${HC_LIBEXEC_DIR:-$ASDF_INSTALL_PATH/libexec}"
+export HC_CLASSLIB_DIR="${HC_CLASSLIB_DIR:-$ASDF_INSTALL_PATH/share/hypercollider/classlib}"
+
+# Warn (don't fail) if Node is missing. The *-wasm shims need it; the
+# *-wamr-full binaries are self-contained and still work.
+if ! command -v node >/dev/null 2>&1; then
+  echo "asdf-hypercollider: 'node' not on PATH; hclang-wasm / hcsynth-wasm require Node >= 18." >&2
+  echo "                    The WAMR-host shims (hclang-wamr-full / hcsynth-wamr-full) work standalone." >&2
+fi
