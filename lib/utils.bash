@@ -35,7 +35,7 @@ hypercollider_curl() {
   if [ -n "${GITHUB_TOKEN:-}" ]; then
     auth=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
   fi
-  curl --fail --location --silent --show-error "${auth[@]}" "$@"
+  curl --fail --location --silent --show-error ${auth[@]+"${auth[@]}"} "$@"
 }
 
 hypercollider_download() {  # url, dest
